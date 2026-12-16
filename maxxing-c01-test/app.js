@@ -3,7 +3,7 @@
 // testnet permissions with PERMISSION_NETWORK_UNKNOWN). Append ?chain=84532 for Base Sepolia.
 // App: app_e2a3165dfec330c61e2c ("C-01 Test", hosted origin https://rujekk.github.io)
 const APP_ID = "app_e2a3165dfec330c61e2c";
-const CHAIN_ID = Number(new URLSearchParams(location.search).get("chain")) || 8453; // Base mainnet default
+const CHAIN_ID = [8453, 84532].includes(Number(new URLSearchParams(location.search).get("chain"))) ? Number(new URLSearchParams(location.search).get("chain")) : 8453; // Base mainnet default; only Base/Base Sepolia accepted
 const CONTRACT = "0x4200000000000000000000000000000000000006"; // WETH predeploy (call target, value 0)
 
 const logEl = document.getElementById("log");
@@ -46,12 +46,14 @@ async function ensureChain() {
 }
 
 document.getElementById("grant").onclick = () =>
-  run("2-requestPermissions", async () => { await ensureChain(); return
-    wallet.requestPermissions({
+  run("2-requestPermissions", async () => {
+    await ensureChain();
+    return wallet.requestPermissions({
       chains: [{ chainId: CHAIN_ID, perTx: "100000000000000", total: "1000000000000000" }], // 0.0001 / 0.001 ETH caps (fees count)
       contracts: [CONTRACT],
       durationSec: 3600,
-    }); });
+    });
+  });
 
 document.getElementById("disconnect").onclick = () => {
   wallet.disconnect(); // C-01: purely local per SDK 1.3.0 harness (0 postMessage / 0 fetch)
