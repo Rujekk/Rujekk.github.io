@@ -1,7 +1,9 @@
-// C-01 Maxxing decider test — own app, own wallet, Base Sepolia testnet only.
+// C-01 Maxxing decider test — own app, own wallet, sign-only (value 0, never broadcast).
+// Network fix 2026-12-16: default Base mainnet 8453 (README permission example; wallet may refuse
+// testnet permissions with PERMISSION_NETWORK_UNKNOWN). Append ?chain=84532 for Base Sepolia.
 // App: app_e2a3165dfec330c61e2c ("C-01 Test", hosted origin https://rujekk.github.io)
 const APP_ID = "app_e2a3165dfec330c61e2c";
-const CHAIN_ID = 84532; // Base Sepolia
+const CHAIN_ID = Number(new URLSearchParams(location.search).get("chain")) || 8453; // Base mainnet default
 const CONTRACT = "0x4200000000000000000000000000000000000006"; // WETH predeploy (call target, value 0)
 
 const logEl = document.getElementById("log");
@@ -24,7 +26,7 @@ async function run(name, fn) {
   log(name + " START — observe: does a wallet prompt appear, or does the window auto-close?");
   try {
     const r = await fn();
-    log(name + " OK", { ms: Math.round(performance.now() - t0), result: r });
+    log(name + " OK", { ms: Math.round(performance.now() - t0), result: typeof r === "string" && r.length > 80 ? r.slice(0, 18) + "…(len " + r.length + ", redacted)" : r });
     return r;
   } catch (e) {
     log(name + " ERR", { ms: Math.round(performance.now() - t0), code: e?.code, reason: e?.reason, message: e?.message });
@@ -34,14 +36,22 @@ async function run(name, fn) {
 
 document.getElementById("connect").onclick = () => run("1-connect", () => wallet.connect());
 
+async function ensureChain() {
+  const cur = await wallet.ethereum.request({ method: "eth_chainId" });
+  log("chainId before", { cur, want: "0x" + CHAIN_ID.toString(16) });
+  if (parseInt(cur, 16) !== CHAIN_ID) {
+    await wallet.ethereum.request({ method: "wallet_switchEthereumChain", params: [{ chainId: "0x" + CHAIN_ID.toString(16) }] });
+    log("chainId after switch", { cur: await wallet.ethereum.request({ method: "eth_chainId" }) });
+  }
+}
+
 document.getElementById("grant").onclick = () =>
-  run("2-requestPermissions", () =>
+  run("2-requestPermissions", async () => { await ensureChain(); return
     wallet.requestPermissions({
-      chains: [{ chainId: CHAIN_ID, perTx: "1000000000000000", total: "10000000000000000" }], // 0.001 / 0.01 ETH caps (fees count)
+      chains: [{ chainId: CHAIN_ID, perTx: "100000000000000", total: "1000000000000000" }], // 0.0001 / 0.001 ETH caps (fees count)
       contracts: [CONTRACT],
       durationSec: 3600,
-    })
-  );
+    }); });
 
 document.getElementById("disconnect").onclick = () => {
   wallet.disconnect(); // C-01: purely local per SDK 1.3.0 harness (0 postMessage / 0 fetch)
@@ -53,12 +63,10 @@ async function signWithinCap(label) {
   if (!from) return log(label + " SKIP — not connected");
   // balanceOf(from) calldata on WETH, value 0, explicit gas+fee cap (permission requires both)
   const data = "0x70a08231" + from.slice(2).toLowerCase().padStart(64, "0");
-  return run(label, () =>
-    wallet.ethereum.request({
+  return run(label, async () => { await ensureChain(); return wallet.ethereum.request({
       method: "eth_signTransaction",
-      params: [{ from, to: CONTRACT, value: "0x0", data, gas: "0x186a0", maxFeePerGas: "0x5f5e100", maxPriorityFeePerGas: "0x5f5e100", chainId: "0x14a34" }],
-    })
-  );
+      params: [{ from, to: CONTRACT, value: "0x0", data, gas: "0x186a0", maxFeePerGas: "0x5f5e100", maxPriorityFeePerGas: "0x5f5e100", chainId: "0x" + CHAIN_ID.toString(16) }],
+    }); });
 }
 document.getElementById("sign").onclick = () => signWithinCap("4-signWithinCap (DECIDER: silent = C-01 Medium; prompt = Low/docs)");
 
